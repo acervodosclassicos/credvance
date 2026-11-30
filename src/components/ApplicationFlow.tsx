@@ -144,17 +144,21 @@ export const ApplicationFlow: React.FC<ApplicationFlowProps> = ({
           simulationInput: simInput,
         }),
       });
-      const data = await res.json();
+      const responseText = await res.text();
+      let data: any;
+      try { data = responseText ? JSON.parse(responseText) : {}; }
+      catch { data = { error: `Resposta inválida da API (HTTP ${res.status}).`, diagnostic: responseText.slice(0, 400) }; }
       if (!res.ok) {
         if (data.errors) setFieldErrors(data.errors);
-        setSubmitError(data.error || 'Não foi possível enviar a solicitação.');
+        setSubmitError([data.error || `Falha HTTP ${res.status}.`, data.diagnostic].filter(Boolean).join(' — '));
         return;
       }
       setCreatedApp(data.application);
       setClientToken(data.clientToken);
       setStep('DOCUMENTS');
-    } catch {
-      setSubmitError('Erro de comunicação com o servidor. Tente novamente.');
+    } catch (error) {
+      console.error('[Credvance application request]', error);
+      setSubmitError(error instanceof Error ? `Falha de comunicação: ${error.message}` : 'Falha de comunicação com a API. Confira os logs da Vercel.');
     } finally {
       setIsSubmitting(false);
     }
