@@ -1,0 +1,8 @@
+{
+  "name": "CREDVANCE",
+  "description": "Plataforma financeira CREDVANCE para simulação, solicitação, análise, formalização e gerenciamento de empréstimos pessoais com transparência e responsabilidade.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

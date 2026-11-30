@@ -1,0 +1,325 @@
+{
+  "entities": {
+    "PublicSettings": {
+      "title": "PublicSettings",
+      "description": "Configuracoes publicas institucionais, financeiras e link de pagamento da taxa de adesao sincronizados para todos os clientes.",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Versao do schema de configuracoes publicas."
+        },
+        "brandName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Nome comercial da plataforma."
+        },
+        "legalName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Razao social da instituicao."
+        },
+        "logoText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Texto exibido no logotipo."
+        },
+        "whatsapp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "WhatsApp institucional."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "E-mail institucional."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Endereco institucional."
+        },
+        "cnpj": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "CNPJ da instituicao."
+        },
+        "companySize": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Porte empresarial."
+        },
+        "openedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Data de abertura."
+        },
+        "cnae": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "CNAE principal."
+        },
+        "registrationStatus": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Situacao cadastral na Receita Federal."
+        },
+        "minAmount": {
+          "type": "number",
+          "description": "Valor minimo de emprestimo."
+        },
+        "maxAmount": {
+          "type": "number",
+          "description": "Valor maximo de emprestimo."
+        },
+        "monthlyInterestRate": {
+          "type": "number",
+          "description": "Taxa de juros mensal."
+        },
+        "fixedFeePercentage": {
+          "type": "number",
+          "description": "Percentual da taxa fixa da operacao."
+        },
+        "minInstallments": {
+          "type": "integer",
+          "description": "Numero minimo de parcelas."
+        },
+        "maxInstallments": {
+          "type": "integer",
+          "description": "Numero maximo de parcelas."
+        },
+        "amortizationModel": {
+          "type": "string",
+          "enum": ["TAXA_50_8X", "PRICE", "SAC"],
+          "maxLength": 32,
+          "description": "Modelo de amortizacao ativo."
+        },
+        "iofPercentage": {
+          "type": "number",
+          "description": "Percentual de IOF."
+        },
+        "legitimateChargesFixed": {
+          "type": "number",
+          "description": "Encargos fixos em reais."
+        },
+        "legitimateChargesPercentage": {
+          "type": "number",
+          "description": "Percentual de encargos adicionais."
+        },
+        "serviceFeeEnabled": {
+          "type": "boolean",
+          "description": "Indica se a taxa de adesao reembolsavel esta habilitada."
+        },
+        "serviceFeeAmount": {
+          "type": "number",
+          "description": "Valor da taxa de adesao em reais."
+        },
+        "serviceFeePaymentLink": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^(|https?://.+)$",
+          "description": "URL externa do gateway de pagamento da taxa de adesao."
+        },
+        "serviceFeeDescription": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Descricao da taxa de adesao."
+        },
+        "serviceFeePurpose": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Finalidade da taxa de adesao."
+        },
+        "serviceFeeConditions": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Condicoes de reembolso e liberacao."
+        },
+        "serviceFeeRefundPolicy": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Politica de reembolso da taxa."
+        },
+        "businessHours": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Horario de atendimento."
+        },
+        "autoReplyMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Mensagem institucional de atendimento."
+        },
+        "supportWhatsapp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "WhatsApp oficial de suporte."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID do administrador que realizou a ultima alteracao."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criacao no servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da ultima atualizacao no servidor."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "brandName",
+        "legalName",
+        "logoText",
+        "whatsapp",
+        "email",
+        "address",
+        "cnpj",
+        "companySize",
+        "openedAt",
+        "cnae",
+        "registrationStatus",
+        "minAmount",
+        "maxAmount",
+        "monthlyInterestRate",
+        "fixedFeePercentage",
+        "minInstallments",
+        "maxInstallments",
+        "amortizationModel",
+        "iofPercentage",
+        "legitimateChargesFixed",
+        "legitimateChargesPercentage",
+        "serviceFeeEnabled",
+        "serviceFeeAmount",
+        "serviceFeePaymentLink",
+        "serviceFeeDescription",
+        "serviceFeePurpose",
+        "serviceFeeConditions",
+        "serviceFeeRefundPolicy",
+        "businessHours",
+        "autoReplyMessage",
+        "supportWhatsapp",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InviteLink": {
+      "title": "InviteLink",
+      "description": "Link exclusivo de contratacao compartilhado com clientes.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9-]+$",
+          "description": "Codigo unico do link exclusivo."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Identificacao administrativa da campanha ou cliente."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Indica se o link exclusivo esta ativo."
+        },
+        "suggestedAmount": {
+          "type": "number",
+          "description": "Valor sugerido ao abrir o link."
+        },
+        "maxInstallments": {
+          "type": "integer",
+          "description": "Maximo de parcelas permitido para o link."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID do administrador criador do link."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criacao no servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da ultima atualizacao no servidor."
+        }
+      },
+      "required": [
+        "code",
+        "label",
+        "active",
+        "suggestedAmount",
+        "maxInstallments",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registro de administrador autorizado a gerenciar configuracoes e links no Firestore.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "E-mail verificado do administrador."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16,
+          "description": "Papel administrativo."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criacao no servidor."
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/public_settings/{configId}": {
+      "schema": { "$ref": "#/entities/PublicSettings" },
+      "description": "Configuracao publica global (documento 'default') com link de pagamento e parametros financeiros para todos os clientes."
+    },
+    "/invite_links/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteLink" },
+      "description": "Links exclusivos de contratacao gerenciados pelo administrador e acessiveis pelos clientes pelo codigo."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Diretorio de administradores autorizados."
+    }
+  }
+}

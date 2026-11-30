@@ -1,0 +1,302 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- HARDENED GLOBAL PRIMITIVES ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwner() {
+      return isEmailVerified() && request.auth.token.email == 'wesleycorreacdm2023@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedOwner() || (
+        isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS (Synced with firebase-blueprint.json) ---
+    function isValidPublicSettings(data) {
+      return data.keys().hasAll([
+        'schemaVersion',
+        'brandName',
+        'legalName',
+        'logoText',
+        'whatsapp',
+        'email',
+        'address',
+        'cnpj',
+        'companySize',
+        'openedAt',
+        'cnae',
+        'registrationStatus',
+        'minAmount',
+        'maxAmount',
+        'monthlyInterestRate',
+        'fixedFeePercentage',
+        'minInstallments',
+        'maxInstallments',
+        'amortizationModel',
+        'iofPercentage',
+        'legitimateChargesFixed',
+        'legitimateChargesPercentage',
+        'serviceFeeEnabled',
+        'serviceFeeAmount',
+        'serviceFeePaymentLink',
+        'serviceFeeDescription',
+        'serviceFeePurpose',
+        'serviceFeeConditions',
+        'serviceFeeRefundPolicy',
+        'businessHours',
+        'autoReplyMessage',
+        'supportWhatsapp',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'schemaVersion',
+        'brandName',
+        'legalName',
+        'logoText',
+        'whatsapp',
+        'email',
+        'address',
+        'cnpj',
+        'companySize',
+        'openedAt',
+        'cnae',
+        'registrationStatus',
+        'minAmount',
+        'maxAmount',
+        'monthlyInterestRate',
+        'fixedFeePercentage',
+        'minInstallments',
+        'maxInstallments',
+        'amortizationModel',
+        'iofPercentage',
+        'legitimateChargesFixed',
+        'legitimateChargesPercentage',
+        'serviceFeeEnabled',
+        'serviceFeeAmount',
+        'serviceFeePaymentLink',
+        'serviceFeeDescription',
+        'serviceFeePurpose',
+        'serviceFeeConditions',
+        'serviceFeeRefundPolicy',
+        'businessHours',
+        'autoReplyMessage',
+        'supportWhatsapp',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.schemaVersion is int && data.schemaVersion >= 1 &&
+      isValidString(data.brandName, 1, 80) &&
+      isValidString(data.legalName, 1, 140) &&
+      isValidString(data.logoText, 1, 40) &&
+      isValidString(data.whatsapp, 1, 40) &&
+      isValidString(data.email, 3, 120) &&
+      isValidString(data.address, 1, 240) &&
+      isValidString(data.cnpj, 1, 32) &&
+      isValidString(data.companySize, 1, 100) &&
+      isValidString(data.openedAt, 1, 32) &&
+      isValidString(data.cnae, 1, 160) &&
+      isValidString(data.registrationStatus, 1, 80) &&
+      data.minAmount is number && data.minAmount >= 50 &&
+      data.maxAmount is number && data.maxAmount >= data.minAmount && data.maxAmount <= 1000000 &&
+      data.monthlyInterestRate is number && data.monthlyInterestRate >= 0 && data.monthlyInterestRate <= 100 &&
+      data.fixedFeePercentage is number && data.fixedFeePercentage >= 0 && data.fixedFeePercentage <= 200 &&
+      data.minInstallments is int && data.minInstallments >= 1 &&
+      data.maxInstallments is int && data.maxInstallments >= data.minInstallments && data.maxInstallments <= 48 &&
+      isValidString(data.amortizationModel, 1, 32) &&
+      data.amortizationModel in ['TAXA_50_8X', 'PRICE', 'SAC'] &&
+      data.iofPercentage is number && data.iofPercentage >= 0 && data.iofPercentage <= 50 &&
+      data.legitimateChargesFixed is number && data.legitimateChargesFixed >= 0 && data.legitimateChargesFixed <= 100000 &&
+      data.legitimateChargesPercentage is number && data.legitimateChargesPercentage >= 0 && data.legitimateChargesPercentage <= 100 &&
+      data.serviceFeeEnabled is bool &&
+      data.serviceFeeAmount is number && data.serviceFeeAmount >= 0 && data.serviceFeeAmount <= 10000 &&
+      data.serviceFeePaymentLink is string && data.serviceFeePaymentLink.size() <= 512 &&
+      (data.serviceFeePaymentLink == '' || data.serviceFeePaymentLink.matches('^https?://.+$')) &&
+      data.serviceFeeDescription is string && data.serviceFeeDescription.size() <= 500 &&
+      data.serviceFeePurpose is string && data.serviceFeePurpose.size() <= 500 &&
+      data.serviceFeeConditions is string && data.serviceFeeConditions.size() <= 500 &&
+      data.serviceFeeRefundPolicy is string && data.serviceFeeRefundPolicy.size() <= 500 &&
+      isValidString(data.businessHours, 1, 140) &&
+      isValidString(data.autoReplyMessage, 1, 500) &&
+      isValidString(data.supportWhatsapp, 1, 40) &&
+      isValidString(data.updatedByUid, 1, 128) &&
+      data.updatedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidInviteLink(data, inviteCode) {
+      return data.keys().hasAll([
+        'code',
+        'label',
+        'active',
+        'suggestedAmount',
+        'maxInstallments',
+        'ownerUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code',
+        'label',
+        'active',
+        'suggestedAmount',
+        'maxInstallments',
+        'ownerUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidString(data.code, 2, 64) &&
+      data.code.matches('^[A-Z0-9-]+$') &&
+      data.code == inviteCode &&
+      isValidString(data.label, 1, 140) &&
+      data.active is bool &&
+      data.suggestedAmount is number && data.suggestedAmount >= 50 && data.suggestedAmount <= 1000000 &&
+      data.maxInstallments is int && data.maxInstallments >= 1 && data.maxInstallments <= 48 &&
+      isValidString(data.ownerUid, 1, 128) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+      data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+      isValidString(data.email, 3, 160) &&
+      isValidString(data.role, 1, 16) &&
+      data.role == 'admin' &&
+      data.createdAt is timestamp;
+    }
+
+    // --- COLLECTIONS ---
+    match /public_settings/{configId} {
+      // Singleton config document (no PII) readable by all clients via get('default')
+      allow get: if isValidId(configId) && configId == 'default';
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && configId == 'default'
+        && isValidPublicSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'default'
+        && isValidPublicSettings(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schemaVersion',
+          'brandName',
+          'legalName',
+          'logoText',
+          'whatsapp',
+          'email',
+          'address',
+          'cnpj',
+          'companySize',
+          'openedAt',
+          'cnae',
+          'registrationStatus',
+          'minAmount',
+          'maxAmount',
+          'monthlyInterestRate',
+          'fixedFeePercentage',
+          'minInstallments',
+          'maxInstallments',
+          'amortizationModel',
+          'iofPercentage',
+          'legitimateChargesFixed',
+          'legitimateChargesPercentage',
+          'serviceFeeEnabled',
+          'serviceFeeAmount',
+          'serviceFeePaymentLink',
+          'serviceFeeDescription',
+          'serviceFeePurpose',
+          'serviceFeeConditions',
+          'serviceFeeRefundPolicy',
+          'businessHours',
+          'autoReplyMessage',
+          'supportWhatsapp',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /invite_links/{inviteCode} {
+      // Public clients may read a single active invite link by its exact code (and missing IDs return not-found cleanly); full list is admin-only
+      allow get: if isValidId(inviteCode) && (isAdmin() || resource == null || existing().active == true);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(inviteCode)
+        && isValidInviteLink(incoming(), inviteCode)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(inviteCode)
+        && isValidInviteLink(incoming(), inviteCode)
+        && incoming().code == existing().code
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'label',
+          'active',
+          'suggestedAmount',
+          'maxInstallments',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(inviteCode);
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isBootstrappedOwner()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isBootstrappedOwner()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isBootstrappedOwner() && isValidId(uid);
+    }
+  }
+}
