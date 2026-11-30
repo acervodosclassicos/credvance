@@ -99,14 +99,16 @@ export async function createExpressApp() {
   const app = express();
   app.set('trust proxy', 1);
 
-  // Vercel instances are ephemeral. Serialize API requests through a Supabase lease and
-  // persist the legacy repository snapshot in the Supabase database before returning responses.
+  // Vercel instances are ephemeral. Only API calls participate in snapshot persistence.
+  // Keep the response lifecycle deterministic and always release the lease.
   if (process.env.VERCEL === '1') {
-    app.use(async (_req, res, next) => {
+    app.use(async (req, res, next) => {
+      if (!req.path.startsWith('/api/')) return next();
+
       let lease: PersistentStateLease | null = null;
       let finalized = false;
       try {
-        lease = await acquirePersistentStateLease();
+        lease = await acquirePersistentStateLease(10000);
         const snapshot = await loadPersistentStateSnapshot();
         if (snapshot) loanRepository.restoreSnapshot(snapshot as PersistedStoreState);
       } catch (error) {
@@ -119,22 +121,29 @@ export async function createExpressApp() {
       const finalize = async (args: Parameters<typeof res.send>) => {
         if (finalized) return;
         finalized = true;
+        let persistenceError: unknown = null;
         try {
+          // Persist the state before sending the API response.
           await savePersistentStateSnapshot(loanRepository.exportSnapshot());
-          if (lease) await releasePersistentStateLease(lease);
-          originalSend(...args);
         } catch (error) {
+          persistenceError = error;
+        } finally {
           if (lease) await releasePersistentStateLease(lease).catch(() => undefined);
-          if (!res.headersSent) {
-            res.statusCode = 503;
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            originalSend(JSON.stringify({ error: error instanceof Error ? error.message : 'Não foi possível salvar os dados no Supabase.' }));
-          }
         }
+        if (persistenceError && !res.headersSent) {
+          res.statusCode = 503;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          originalSend(JSON.stringify({ error: persistenceError instanceof Error ? persistenceError.message : 'Não foi possível salvar os dados no Supabase.' }));
+          return;
+        }
+        originalSend(...args);
       };
       res.send = ((...args: Parameters<typeof res.send>) => { void finalize(args); return res; }) as typeof res.send;
       res.on('close', () => {
-        if (!finalized && lease) { finalized = true; void releasePersistentStateLease(lease).catch(() => undefined); }
+        if (!finalized && lease) {
+          finalized = true;
+          void releasePersistentStateLease(lease).catch(() => undefined);
+        }
       });
       next();
     });

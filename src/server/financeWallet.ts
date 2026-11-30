@@ -138,13 +138,13 @@ export async function updateWithdrawalStatus(id: string, status: WithdrawalStatu
 }
 
 export interface PersistentStateLease { token: string; }
-export async function acquirePersistentStateLease(timeoutMs = 25000): Promise<PersistentStateLease> {
+export async function acquirePersistentStateLease(timeoutMs = 10000): Promise<PersistentStateLease> {
   const token = crypto.randomUUID(), deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const { data, error } = await supabaseAdmin.rpc('cv_acquire_state_lock', { p_token: token, p_ttl_ms: 120000 });
     if (error) throw error;
     if (data === true) return { token };
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 200));
   }
   throw new Error('O banco está ocupado. Aguarde alguns segundos e tente novamente.');
 }
