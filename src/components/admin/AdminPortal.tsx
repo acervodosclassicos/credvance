@@ -22,16 +22,16 @@ import {
   auth,
   onAuthStateChanged,
   signInWithGoogleForAdmin,
-  signOutFirebase,
+  signOutSupabase,
   type User,
-} from '../../firebase';
+} from '../../supabase';
 import {
-  getPublicSettingsFromFirebase,
-  listInviteLinksFromFirebase,
-  saveInviteLinkToFirebase,
-  savePublicSettingsToFirebase,
-  verifyAdminPermissionInFirebase,
-} from '../../services/firebaseStore';
+  getPublicSettingsFromSupabase,
+  listInviteLinksFromSupabase,
+  saveInviteLinkToSupabase,
+  savePublicSettingsToSupabase,
+  verifyAdminPermissionInSupabase,
+} from '../../services/supabaseStore';
 import {
   AMORTIZATION_LABELS,
   AdminDashboardStats,
@@ -94,10 +94,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [disbursementConfirmApp, setDisbursementConfirmApp] = useState<LoanApplication | null>(null);
   const [adminToast, setAdminToast] = useState<string | null>(null);
 
-  // Firebase Auth & Firestore cloud sync state
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
-  const [isFirebaseAdmin, setIsFirebaseAdmin] = useState<boolean>(false);
-  const [firebaseBusy, setFirebaseBusy] = useState<boolean>(false);
+  // Supabase Auth & cloud sync state
+  const [supabaseUser, setSupabaseUser] = useState<User | null>(() => auth.currentUser);
+  const [isSupabaseAdmin, setIsSupabaseAdmin] = useState<boolean>(false);
+  const [supabaseBusy, setSupabaseBusy] = useState<boolean>(false);
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
   const [settingsSaveMessage, setSettingsSaveMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -123,16 +123,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
+      setSupabaseUser(user);
       if (user) {
         try {
-          const allowed = await verifyAdminPermissionInFirebase();
-          setIsFirebaseAdmin(allowed);
+          const allowed = await verifyAdminPermissionInSupabase();
+          setIsSupabaseAdmin(allowed);
         } catch {
-          setIsFirebaseAdmin(false);
+          setIsSupabaseAdmin(false);
         }
       } else {
-        setIsFirebaseAdmin(false);
+        setIsSupabaseAdmin(false);
       }
     });
     return () => unsub();
@@ -214,10 +214,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           : [];
 
         try {
-          const fbSettings = await getPublicSettingsFromFirebase();
+          const fbSettings = await getPublicSettingsFromSupabase();
           resolvedSettings = resolveMergedSettings(serverSettings, fbSettings);
         } catch {
-          // Ignore transient Firestore read errors during initial hydration
+          // Ignore transient Supabase read errors during initial hydration
         }
 
         if (!settingsDirtyRef.current) {
@@ -239,9 +239,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   }, [adminToken, periodDays, loadDashboard]);
 
   useEffect(() => {
-    if (!adminToken || !isFirebaseAdmin) return;
+    if (!adminToken || !isSupabaseAdmin) return;
     let cancelled = false;
-    listInviteLinksFromFirebase()
+    listInviteLinksFromSupabase()
       .then((fbInvites) => {
         if (cancelled || fbInvites.length === 0) return;
         setInviteLinks((prev) => {
@@ -252,12 +252,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         });
       })
       .catch(() => {
-        // Keep server invites if Firestore list fails transiently
+        // Keep server invites if Supabase list fails transiently
       });
     return () => {
       cancelled = true;
     };
-  }, [adminToken, isFirebaseAdmin]);
+  }, [adminToken, isSupabaseAdmin]);
 
   const handleFirstRunClaim = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -379,17 +379,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     };
   };
 
-  const handleConnectFirebaseAndSync = async (syncCurrentForm = false) => {
+  const handleConnectSupabaseAndSync = async (syncCurrentForm = false) => {
     const pendingPayload = syncCurrentForm ? buildNormalizedSettingsPayload(latestSettingsFormRef.current) : null;
-    setFirebaseBusy(true);
+    setSupabaseBusy(true);
     try {
       const user = await signInWithGoogleForAdmin();
-      setFirebaseUser(user);
-      const allowed = await verifyAdminPermissionInFirebase();
-      setIsFirebaseAdmin(allowed);
+      if (!user) return;
+      setSupabaseUser(user);
+      const allowed = await verifyAdminPermissionInSupabase();
+      setIsSupabaseAdmin(allowed);
       if (!allowed) {
         setAdminToast(
-          `Conta Google conectada (${user.email || 'sem e-mail'}), mas apenas ${BOOTSTRAP_ADMIN_EMAIL} possui permissão de escrita no Firebase.`,
+          `Conta Google conectada (${user.email || 'sem e-mail'}), mas apenas ${BOOTSTRAP_ADMIN_EMAIL} possui permissão de escrita no Supabase.`,
         );
         return;
       }
@@ -411,16 +412,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               baseSettings = serverData.settings as PlatformSettings;
             }
           } catch {
-            // Continue saving to Firebase even if local PUT had a transient error
+            // Continue saving to Supabase even if local PUT had a transient error
           }
         }
-        const savedFb = await savePublicSettingsToFirebase(baseSettings);
+        const savedFb = await savePublicSettingsToSupabase(baseSettings);
         settingsDirtyRef.current = false;
         setSettingsForm(savedFb);
         latestSettingsFormRef.current = savedFb;
         onSettingsUpdatedRef.current(savedFb);
         for (const inv of inviteLinksRef.current) {
-          await saveInviteLinkToFirebase({
+          await saveInviteLinkToSupabase({
             code: inv.code,
             label: inv.label,
             active: inv.active,
@@ -428,20 +429,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             maxInstallments: inv.maxInstallments,
           });
         }
-        const msg = 'Google conectado e link de pagamento salvo no Firebase para todos os clientes!';
+        const msg = 'Google conectado e link de pagamento salvo no Supabase para todos os clientes!';
         setAdminToast(msg);
         setSettingsSaveMessage({ type: 'ok', text: msg });
         return;
       }
 
-      setAdminToast(`Firebase conectado (${user.email}). Todas as alterações serão salvas na nuvem para todos os clientes.`);
+      setAdminToast(`Supabase conectado (${user.email}). Todas as alterações serão salvas na nuvem para todos os clientes.`);
       if (adminToken && !settingsDirtyRef.current) {
         await loadDashboard(adminToken, periodDays);
       }
     } catch (err) {
-      setAdminToast(err instanceof Error ? err.message : 'Não foi possível conectar a conta Google ao Firebase.');
+      setAdminToast(err instanceof Error ? err.message : 'Não foi possível conectar a conta Google ao Supabase.');
     } finally {
-      setFirebaseBusy(false);
+      setSupabaseBusy(false);
     }
   };
 
@@ -488,17 +489,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       }
 
       let finalSettings = data.settings as PlatformSettings;
-      if (isFirebaseAdmin) {
+      if (isSupabaseAdmin) {
         try {
-          finalSettings = await savePublicSettingsToFirebase(finalSettings);
-          const okMsg = 'Configurações e link de pagamento salvos no servidor e no Firebase!';
+          finalSettings = await savePublicSettingsToSupabase(finalSettings);
+          const okMsg = 'Configurações e link de pagamento salvos no servidor e no Supabase!';
           setAdminToast(okMsg);
           setSettingsSaveMessage({ type: 'ok', text: okMsg });
         } catch (err) {
           const warnMsg =
             err instanceof Error
-              ? `Salvo no servidor, mas houve erro ao salvar no Firebase: ${err.message}`
-              : 'Salvo no servidor; conecte sua conta Google para sincronizar no Firebase.';
+              ? `Salvo no servidor, mas houve erro ao salvar no Supabase: ${err.message}`
+              : 'Salvo no servidor; conecte sua conta Google para sincronizar no Supabase.';
           setAdminToast(warnMsg);
           setSettingsSaveMessage({ type: 'ok', text: warnMsg });
         }
@@ -558,22 +559,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       setInviteLinks(data.inviteLinks);
       setNewInviteLabel('');
       setNewInviteCode('');
-      if (isFirebaseAdmin) {
+      if (isSupabaseAdmin) {
         try {
-          await saveInviteLinkToFirebase({
+          await saveInviteLinkToSupabase({
             code: created.code,
             label: created.label,
             active: created.active,
             suggestedAmount: created.suggestedAmount,
             maxInstallments: created.maxInstallments,
           });
-          setAdminToast(`Link exclusivo "${created.code}" salvo no Firebase e pronto para todos os clientes!`);
+          setAdminToast(`Link exclusivo "${created.code}" salvo no Supabase e pronto para todos os clientes!`);
           return;
         } catch {
           // Fall through to local toast
         }
       }
-      setAdminToast(`Link exclusivo "${created.code}" criado! Conecte o Google Firebase para sincronizá-lo na nuvem.`);
+      setAdminToast(`Link exclusivo "${created.code}" criado! Conecte o Google Supabase para sincronizá-lo na nuvem.`);
     } else {
       setAdminToast(data.error || 'Erro ao criar link exclusivo.');
     }
@@ -589,9 +590,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     if (res.ok) {
       const updated = data.invite as ExclusiveInviteLink;
       setInviteLinks(data.inviteLinks);
-      if (isFirebaseAdmin) {
+      if (isSupabaseAdmin) {
         try {
-          await saveInviteLinkToFirebase({
+          await saveInviteLinkToSupabase({
             code: updated.code,
             label: updated.label,
             active: updated.active,
@@ -844,25 +845,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           </div>
         </div>
 
-        {/* Firebase Cloud Persistence Bar */}
+        {/* Supabase Cloud Persistence Bar */}
         <div
-          data-testid="firebase-sync-banner"
+          data-testid="supabase-sync-banner"
           className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm ${
-            isFirebaseAdmin
+            isSupabaseAdmin
               ? 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200'
               : 'border-[#FFD400]/40 bg-[#171717] text-neutral-200'
           }`}
         >
           <div className="flex items-start gap-2.5 min-w-0">
             <Cloud
-              className={`h-4 w-4 shrink-0 mt-0.5 ${isFirebaseAdmin ? 'text-emerald-400' : 'text-[#FFD400]'}`}
+              className={`h-4 w-4 shrink-0 mt-0.5 ${isSupabaseAdmin ? 'text-emerald-400' : 'text-[#FFD400]'}`}
               aria-hidden="true"
             />
             <div className="min-w-0 break-words">
-              {isFirebaseAdmin ? (
+              {isSupabaseAdmin ? (
                 <>
                   <strong className="text-emerald-300 block">
-                    Firebase conectado ({firebaseUser?.email})
+                    Supabase conectado ({supabaseUser?.email})
                   </strong>
                   <span className="text-xs text-emerald-200/80">
                     O link de pagamento e os links exclusivos ficam salvos na nuvem para todos os clientes acessarem.
@@ -871,12 +872,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               ) : (
                 <>
                   <strong className="text-[#FFD400] block">
-                    Sincronização em nuvem (Firebase Firestore)
+                    Sincronização em nuvem (Supabase)
                   </strong>
                   <span className="text-xs text-neutral-300">
-                    {firebaseUser
-                      ? `Conta conectada (${firebaseUser.email}) não autorizada. Conecte com ${BOOTSTRAP_ADMIN_EMAIL}.`
-                      : 'Conecte sua conta Google de administrador para gravar o link de pagamento e os links exclusivos no Firebase para todos os clientes.'}
+                    {supabaseUser
+                      ? `Conta conectada (${supabaseUser.email}) não autorizada. Conecte com ${BOOTSTRAP_ADMIN_EMAIL}.`
+                      : 'Conecte sua conta Google de administrador para gravar o link de pagamento e os links exclusivos no Supabase para todos os clientes.'}
                   </span>
                 </>
               )}
@@ -884,30 +885,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {!isFirebaseAdmin ? (
+            {!isSupabaseAdmin ? (
               <button
                 type="button"
-                disabled={firebaseBusy}
-                onClick={() => handleConnectFirebaseAndSync(true)}
-                data-testid="connect-firebase-google-btn"
+                disabled={supabaseBusy}
+                onClick={() => handleConnectSupabaseAndSync(true)}
+                data-testid="connect-supabase-google-btn"
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#FFD400] px-4 py-2 text-xs font-extrabold text-[#080808] hover:bg-[#e6bf00] disabled:opacity-60 cursor-pointer"
               >
                 <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-                {firebaseBusy ? 'Conectando...' : 'Conectar Google (Firebase)'}
+                {supabaseBusy ? 'Conectando...' : 'Conectar Google (Supabase)'}
               </button>
             ) : (
               <>
                 <button
                   type="button"
-                  disabled={firebaseBusy}
-                  onClick={() => handleConnectFirebaseAndSync(true)}
+                  disabled={supabaseBusy}
+                  onClick={() => handleConnectSupabaseAndSync(true)}
                   className="rounded-lg border border-emerald-500/40 bg-[#080808] px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:border-emerald-400 cursor-pointer"
                 >
                   Sincronizar agora
                 </button>
                 <button
                   type="button"
-                  onClick={() => void signOutFirebase()}
+                  onClick={() => void signOutSupabase()}
                   className="rounded-lg border border-[#292929] bg-[#080808] px-3 py-1.5 text-xs font-semibold text-neutral-300 hover:text-white cursor-pointer"
                 >
                   Desconectar Google
@@ -1638,15 +1639,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 >
                   {savingSettings ? 'Salvando...' : 'Salvar configurações de cobrança'}
                 </button>
-                {!isFirebaseAdmin && (
+                {!isSupabaseAdmin && (
                   <button
                     type="button"
-                    disabled={firebaseBusy || savingSettings}
-                    onClick={() => handleConnectFirebaseAndSync(true)}
+                    disabled={supabaseBusy || savingSettings}
+                    onClick={() => handleConnectSupabaseAndSync(true)}
                     className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-[#FFD400] bg-transparent px-4 py-2.5 text-xs sm:text-sm font-bold text-[#FFD400] hover:bg-[#FFD400]/10 disabled:opacity-60 cursor-pointer"
                   >
                     <Cloud className="h-4 w-4" aria-hidden="true" />
-                    Conectar Google e salvar no Firebase
+                    Conectar Google e salvar no Supabase
                   </button>
                 )}
               </div>
@@ -2018,15 +2019,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             <div className="flex flex-wrap justify-end gap-3">
-              {!isFirebaseAdmin && (
+              {!isSupabaseAdmin && (
                 <button
                   type="button"
-                  disabled={firebaseBusy || savingSettings}
-                  onClick={() => handleConnectFirebaseAndSync(true)}
+                  disabled={supabaseBusy || savingSettings}
+                  onClick={() => handleConnectSupabaseAndSync(true)}
                   className="inline-flex items-center gap-2 rounded-lg border border-[#FFD400] px-5 py-3 text-xs sm:text-sm font-bold text-[#FFD400] hover:bg-[#FFD400]/10 disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <Cloud className="h-4 w-4" aria-hidden="true" />
-                  Conectar Google e salvar no Firebase
+                  Conectar Google e salvar no Supabase
                 </button>
               )}
               <button

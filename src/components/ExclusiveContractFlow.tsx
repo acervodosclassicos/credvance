@@ -40,7 +40,7 @@ import {
   validateApplicantProfile,
   validateBankTransferDetails,
 } from '../shared/validation';
-import { getInviteLinkFromFirebase } from '../services/firebaseStore';
+import { getInviteLinkFromSupabase } from '../services/supabaseStore';
 import { uploadApplicationDocument } from '../utils/documentUpload';
 import { downloadContractPdf } from '../utils/pdfContract';
 import { scrollToElementBelowHeader, scrollToTopImmediate } from '../utils/scroll';
@@ -189,7 +189,7 @@ export const ExclusiveContractFlow: React.FC<ExclusiveContractFlowProps> = ({
     setInviteInvalidError(null);
 
     Promise.allSettled([
-      getInviteLinkFromFirebase(inviteCode),
+      getInviteLinkFromSupabase(inviteCode),
       fetch(`/api/public/invites/${encodeURIComponent(inviteCode)}`).then(async (res) => {
         const data = await res.json();
         return res.ok ? (data.invite as ExclusiveInviteLink) : null;

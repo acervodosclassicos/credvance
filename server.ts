@@ -99,8 +99,8 @@ export async function createExpressApp() {
   const app = express();
   app.set('trust proxy', 1);
 
-  // Vercel instances are ephemeral. Serialize API requests through a Firestore lease and
-  // persist the legacy repository snapshot in Firebase Storage before returning responses.
+  // Vercel instances are ephemeral. Serialize API requests through a Supabase lease and
+  // persist the legacy repository snapshot in the Supabase database before returning responses.
   if (process.env.VERCEL === '1') {
     app.use(async (_req, res, next) => {
       let lease: PersistentStateLease | null = null;
@@ -128,7 +128,7 @@ export async function createExpressApp() {
           if (!res.headersSent) {
             res.statusCode = 503;
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            originalSend(JSON.stringify({ error: error instanceof Error ? error.message : 'Não foi possível salvar os dados no Firebase.' }));
+            originalSend(JSON.stringify({ error: error instanceof Error ? error.message : 'Não foi possível salvar os dados no Supabase.' }));
           }
         }
       };
@@ -634,7 +634,7 @@ export async function createExpressApp() {
     const meta = loanRepository.getDocumentMeta(req.params.id, req.params.docId);
     if (meta?.storagePath) {
       try { const url = await createDocumentDownloadUrl(meta.storagePath); res.redirect(302, url); }
-      catch { res.status(503).json({ error: 'Não foi possível acessar o arquivo no Firebase Storage.' }); }
+      catch { res.status(503).json({ error: 'Não foi possível acessar o arquivo no Supabase Storage.' }); }
       return;
     }
     const blob = loanRepository.getDocumentBlob(req.params.id, req.params.docId);

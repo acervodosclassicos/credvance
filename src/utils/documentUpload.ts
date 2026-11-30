@@ -220,7 +220,7 @@ export async function uploadApplicationDocument(params: {
   const prepared = await prepareDocumentForUpload(params.file);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${params.clientToken}` };
 
-  // Large/original camera files go directly to Firebase Storage, bypassing Vercel's request-body limit.
+  // Large/original camera files go directly to Supabase Storage, bypassing Vercel's request-body limit.
   const urlResponse = await fetch(`/api/client/applications/${params.applicationId}/documents/upload-url`, {
     method: 'POST', credentials: 'same-origin', headers,
     body: JSON.stringify({ category: params.category, fileName: prepared.fileName, mimeType: prepared.mimeType }),
@@ -230,7 +230,7 @@ export async function uploadApplicationDocument(params: {
     const putResponse = await fetch(urlData.uploadUrl, {
       method: 'PUT', headers: { 'Content-Type': prepared.mimeType || 'application/octet-stream' }, body: prepared.blob,
     });
-    if (!putResponse.ok) throw new Error('O Firebase Storage recusou o arquivo. Verifique a configuração CORS do bucket e tente novamente.');
+    if (!putResponse.ok) throw new Error('O Supabase Storage recusou o arquivo. Verifique a configuração CORS do bucket e tente novamente.');
     const confirmResponse = await fetch(`/api/client/applications/${params.applicationId}/documents/confirm`, {
       method: 'POST', credentials: 'same-origin', headers,
       body: JSON.stringify({ category: params.category, fileName: prepared.fileName, storagePath: urlData.storagePath }),
@@ -240,7 +240,7 @@ export async function uploadApplicationDocument(params: {
     return { application: confirmData.application as LoanApplication, previewUrl: prepared.isImage ? URL.createObjectURL(prepared.blob) : undefined };
   }
 
-  // Local development fallback; Vercel production must use direct Firebase Storage uploads.
+  // Local development fallback; Vercel production must use direct Supabase Storage uploads.
   if (import.meta.env.DEV) {
     const rawResponse = await fetch(`/api/client/applications/${params.applicationId}/documents/raw`, {
       method: 'POST', credentials: 'same-origin',
@@ -254,5 +254,5 @@ export async function uploadApplicationDocument(params: {
     if (rawResponse.ok && rawData.application) return { application: rawData.application as LoanApplication, previewUrl: prepared.isImage ? URL.createObjectURL(prepared.blob) : undefined };
     throw new Error(typeof rawData.error === 'string' ? rawData.error : 'Não foi possível enviar o arquivo.');
   }
-  throw new Error(typeof urlData.error === 'string' ? urlData.error : 'Não foi possível iniciar o envio ao Firebase Storage. Verifique as variáveis de ambiente do servidor.');
+  throw new Error(typeof urlData.error === 'string' ? urlData.error : 'Não foi possível iniciar o envio ao Supabase Storage. Verifique as variáveis de ambiente do servidor.');
 }

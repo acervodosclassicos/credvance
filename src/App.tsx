@@ -140,43 +140,43 @@ export default function App() {
   // Client session held strictly in React memory (never localStorage)
   const [clientApplication, setClientApplication] = useState<LoanApplication | null>(null);
   const [clientToken, setClientToken] = useState<string | null>(null);
-  const firebaseSettingsRef = useRef<PlatformSettings | null>(null);
+  const supabaseSettingsRef = useRef<PlatformSettings | null>(null);
   const serverSettingsRef = useRef<PlatformSettings | null>(null);
 
   const applyMergedPublicSettings = useCallback(() => {
-    const fb = firebaseSettingsRef.current;
+    const remoteSettings = supabaseSettingsRef.current;
     const srv = serverSettingsRef.current;
-    if (fb && srv) {
-      const fbLink = (fb.financial.serviceFeePaymentLink || '').trim();
+    if (remoteSettings && srv) {
+      const remoteLink = (remoteSettings.financial.serviceFeePaymentLink || '').trim();
       const srvLink = (srv.financial.serviceFeePaymentLink || '').trim();
-      const fbTs = Date.parse(fb.updatedAt || '') || 0;
+      const remoteTs = Date.parse(remoteSettings.updatedAt || '') || 0;
       const srvTs = Date.parse(srv.updatedAt || '') || 0;
-      if (srvLink && !fbLink) {
+      if (srvLink && !remoteLink) {
         setSettings(srv);
-      } else if (srvLink && fbLink && srvTs > fbTs + 2000) {
+      } else if (srvLink && remoteLink && srvTs > remoteTs + 2000) {
         setSettings(srv);
-      } else if (!srvLink && !fbLink && srvTs > fbTs + 2000) {
+      } else if (!srvLink && !remoteLink && srvTs > remoteTs + 2000) {
         setSettings(srv);
       } else {
-        setSettings(fb);
+        setSettings(remoteSettings);
       }
-    } else if (fb) {
-      setSettings(fb);
+    } else if (remoteSettings) {
+      setSettings(remoteSettings);
     } else if (srv) {
       setSettings(srv);
     }
   }, []);
 
-  // Load Firebase Firestore listener asynchronously after initial render so landing page stays fast on all devices
+  // Load Supabase Realtime listener asynchronously after initial render so landing page stays fast on all devices
   useEffect(() => {
     let active = true;
     let unsub: (() => void) | undefined;
 
-    import('./services/firebaseStore')
-      .then(({ subscribePublicSettingsFromFirebase }) => {
+    import('./services/supabaseStore')
+      .then(({ subscribePublicSettingsFromSupabase }) => {
         if (!active) return;
-        unsub = subscribePublicSettingsFromFirebase((fbSettings) => {
-          firebaseSettingsRef.current = fbSettings;
+        unsub = subscribePublicSettingsFromSupabase((remoteSettings) => {
+          supabaseSettingsRef.current = remoteSettings;
           applyMergedPublicSettings();
         });
       })
@@ -200,7 +200,7 @@ export default function App() {
         }
       })
       .catch(() => {
-        // Keep defaults / Firebase snapshot if initial fetch fails transiently
+        // Keep defaults / Supabase snapshot if initial fetch fails transiently
       });
   }, [route, applyMergedPublicSettings]);
 
