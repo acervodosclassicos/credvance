@@ -209,6 +209,7 @@ export interface ClientDocumentMeta {
   sizeBytes: number;
   uploadedAt: string;
   verifiedByAdmin: boolean;
+  storagePath?: string;
 }
 
 export interface ContractSignatureEvidence {

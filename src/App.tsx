@@ -58,6 +58,14 @@ function routeFromPathname(pathname: string, search = ''): AppRoute {
   return 'home';
 }
 
+function referralCodeFromSearch(search: string): string | null {
+  try {
+    const params = new URLSearchParams(search);
+    const raw = params.get('indicacao')?.trim();
+    return raw ? raw.toUpperCase() : null;
+  } catch { return null; }
+}
+
 function inviteCodeFromSearch(search: string): string | null {
   try {
     const params = new URLSearchParams(search);
@@ -68,14 +76,14 @@ function inviteCodeFromSearch(search: string): string | null {
   }
 }
 
-function pathnameFromRoute(route: AppRoute, inviteCode?: string | null): string {
+function pathnameFromRoute(route: AppRoute, inviteCode?: string | null, referralCode?: string | null): string {
   switch (route) {
     case 'admin':
       return '/admin';
     case 'client':
       return '/cliente';
     case 'exclusive':
-      return inviteCode ? `/contratar?convite=${encodeURIComponent(inviteCode)}` : '/contratar';
+      return `/contratar${inviteCode ? `?convite=${encodeURIComponent(inviteCode)}` : ''}${referralCode ? `${inviteCode ? '&' : '?'}indicacao=${encodeURIComponent(referralCode)}` : ''}`;
     case 'apply':
       return '/solicitar';
     case 'about':
@@ -99,11 +107,28 @@ export default function App() {
   const [inviteCode, setInviteCode] = useState<string | null>(() =>
     typeof window !== 'undefined' ? inviteCodeFromSearch(window.location.search) : null,
   );
+  const [referralCode, setReferralCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const fromUrl = referralCodeFromSearch(window.location.search);
+    if (fromUrl) return fromUrl;
+    try { return localStorage.getItem('cv_referral_code'); } catch { return null; }
+  });
   const [paymentReturn, setPaymentReturn] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? isPaymentReturnUrl(window.location.pathname, window.location.search)
       : false,
   );
+  useEffect(() => {
+    if (!referralCode) return;
+    try { sessionStorage.setItem('cv_referral_code', referralCode); localStorage.setItem('cv_referral_code', referralCode); } catch { /* storage unavailable */ }
+  }, [referralCode]);
+
+  useEffect(() => {
+    if (route === 'exclusive' || paymentReturn) return;
+    try { sessionStorage.removeItem('cv_referral_code'); localStorage.removeItem('cv_referral_code'); } catch { /* storage unavailable */ }
+    setReferralCode(null);
+  }, [route, paymentReturn]);
+
   const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
   const [selectedSimInput, setSelectedSimInput] = useState<LoanSimulationInput>({
     amount: 300,
@@ -183,6 +208,9 @@ export default function App() {
     const onPopState = () => {
       setRoute(routeFromPathname(window.location.pathname, window.location.search));
       setInviteCode(inviteCodeFromSearch(window.location.search));
+      const referral = referralCodeFromSearch(window.location.search);
+      setReferralCode(referral);
+      try { if (referral) { sessionStorage.setItem('cv_referral_code', referral); localStorage.setItem('cv_referral_code', referral); } else { sessionStorage.removeItem('cv_referral_code'); localStorage.removeItem('cv_referral_code'); } } catch { /* storage unavailable */ }
       setPaymentReturn(isPaymentReturnUrl(window.location.pathname, window.location.search));
     };
     window.addEventListener('popstate', onPopState);
@@ -192,7 +220,7 @@ export default function App() {
   const handleNavigate = useCallback((nextRoute: AppRoute, sectionId?: string) => {
     setRoute(nextRoute);
     setPaymentReturn(false);
-    const targetPath = pathnameFromRoute(nextRoute, nextRoute === 'exclusive' ? inviteCode : null);
+    const targetPath = pathnameFromRoute(nextRoute, nextRoute === 'exclusive' ? inviteCode : null, nextRoute === 'exclusive' ? referralCode : null);
     const currentFull = `${window.location.pathname}${window.location.search}`;
     if (currentFull !== targetPath) {
       window.history.pushState({}, '', targetPath);
@@ -202,7 +230,7 @@ export default function App() {
     } else {
       scrollToTopImmediate();
     }
-  }, [inviteCode]);
+  }, [inviteCode, referralCode]);
 
   const handleSettingsUpdated = useCallback((updated: PlatformSettings) => {
     setSettings(updated);
@@ -249,6 +277,7 @@ export default function App() {
               <ExclusiveContractFlow
                 settings={settings}
                 inviteCode={inviteCode}
+                referralCode={referralCode}
                 paymentReturn={paymentReturn}
                 initialSimInput={selectedSimInput}
                 onNavigate={handleNavigate}

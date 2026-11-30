@@ -38,8 +38,9 @@ import {
   maskCpf,
   validateBankTransferDetails,
 } from '../shared/validation';
-import { prepareDocumentForUpload } from '../utils/documentUpload';
+import { uploadApplicationDocument } from '../utils/documentUpload';
 import { downloadContractPdf } from '../utils/pdfContract';
+import { ClientWalletPanel } from './ClientWalletPanel';
 
 interface ClientPortalProps {
   settings: PlatformSettings;
@@ -84,6 +85,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [uploadingPendingCat, setUploadingPendingCat] = useState<DocumentCategory | null>(null);
   const wasLoggedInRef = useRef(Boolean(activeApplication && clientToken));
+  const resumeAttemptRef = useRef(false);
 
   useEffect(() => {
     const isLoggedIn = Boolean(activeApplication && clientToken);
@@ -92,6 +94,30 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
     }
     wasLoggedInRef.current = isLoggedIn;
   }, [activeApplication, clientToken]);
+
+  useEffect(() => {
+    if (activeApplication || clientToken || resumeAttemptRef.current) return;
+    let returnToken: string | null = null;
+    try { returnToken = sessionStorage.getItem('cv_adhesion_token') || localStorage.getItem('cv_client_return_ref'); } catch { returnToken = null; }
+    if (!returnToken) return;
+    resumeAttemptRef.current = true;
+    setIsLoading(true);
+    fetch('/api/client/session-resume', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${returnToken}` },
+      body: JSON.stringify({ returnToken }),
+    }).then(async (res) => {
+      const data = await res.json();
+      if (res.ok && data.application && data.clientToken) {
+        if (data.returnToken) {
+          try { sessionStorage.setItem('cv_adhesion_token', data.returnToken); localStorage.setItem('cv_client_return_ref', data.returnToken); } catch { /* storage unavailable */ }
+        }
+        onSessionChange(data.application, data.clientToken);
+      } else if (res.status === 401 || res.status === 404) {
+        try { sessionStorage.removeItem('cv_adhesion_token'); localStorage.removeItem('cv_client_return_ref'); } catch { /* storage unavailable */ }
+      }
+    }).catch(() => undefined).finally(() => setIsLoading(false));
+  }, [activeApplication, clientToken, onSessionChange]);
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -259,35 +285,19 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
     setUploadingPendingCat(category);
     setActionError(null);
     try {
-      const prepared = await prepareDocumentForUpload(file);
-      const res = await fetch(`/api/client/applications/${activeApplication.id}/documents`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${clientToken}`,
-        },
-        body: JSON.stringify({
-          category,
-          fileName: prepared.fileName,
-          mimeType: prepared.mimeType,
-          base64Data: prepared.base64Data,
-        }),
+      const uploaded = await uploadApplicationDocument({ applicationId: activeApplication.id, clientToken, category, file });
+      const submitRes = await fetch(`/api/client/applications/${activeApplication.id}/documents/submit`, {
+        method: 'POST', headers: { Authorization: `Bearer ${clientToken}` },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setActionError(data.error || 'Não foi possível armazenar o documento.');
-        return;
+      if (!submitRes.ok) {
+        const submitData = await submitRes.json().catch(() => ({}));
+        throw new Error(submitData.error || 'Documento enviado, mas não foi possível concluir o envio para análise.');
       }
-      await fetch(`/api/client/applications/${activeApplication.id}/documents/submit`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${clientToken}` },
-      });
+      onSessionChange(uploaded.application, clientToken);
       await refreshApplication();
       setActionMessage('Documento recebido! Sua solicitação retornou para análise.');
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'Erro ao enviar o documento para análise.',
-      );
+      setActionError(err instanceof Error ? err.message : 'Erro ao enviar o documento para análise.');
     } finally {
       setUploadingPendingCat(null);
     }
@@ -428,6 +438,8 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         </div>
       )}
 
+      <ClientWalletPanel applicationId={activeApplication.id} token={clientToken} />
+
       {/* Current status overview */}
       <section className="rounded-2xl border border-[#292929] bg-[#171717] p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -545,7 +557,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                 </span>
                 <input
                   type="file"
-                  accept="image/*,.pdf,application/pdf"
+                  accept="image/*,.pdf,application/pdf,.heic,.heif,.avif,.bmp,.tiff,.tif,.gif,.webp,.dng,.raw,.cr2,.cr3,.nef,.arw,.orf,.rw2,.svg"
                   onChange={(e) => {
                     handlePendingDocUpload(cat, e.target.files?.[0]);
                     e.target.value = '';

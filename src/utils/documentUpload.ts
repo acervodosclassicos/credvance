@@ -218,32 +218,41 @@ export async function uploadApplicationDocument(params: {
   file: File;
 }): Promise<{ application: LoanApplication; previewUrl?: string }> {
   const prepared = await prepareDocumentForUpload(params.file);
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${params.clientToken}` };
 
-  const res = await fetch(`/api/client/applications/${params.applicationId}/documents/raw`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: {
-      Authorization: `Bearer ${params.clientToken}`,
-      'Content-Type': 'application/octet-stream',
-      'X-Doc-Category': encodeURIComponent(params.category),
-      'X-Doc-File-Name': encodeURIComponent(prepared.fileName),
-      'X-Doc-Mime': encodeURIComponent(prepared.mimeType),
-    },
-    body: prepared.blob,
+  // Large/original camera files go directly to Firebase Storage, bypassing Vercel's request-body limit.
+  const urlResponse = await fetch(`/api/client/applications/${params.applicationId}/documents/upload-url`, {
+    method: 'POST', credentials: 'same-origin', headers,
+    body: JSON.stringify({ category: params.category, fileName: prepared.fileName, mimeType: prepared.mimeType }),
   });
-
-  const data = await safeParseJsonResponse(res);
-  if (!res.ok || !data.application) {
-    throw new Error(
-      typeof data.error === 'string' && data.error
-        ? data.error
-        : 'Não foi possível enviar a imagem. Tente novamente.',
-    );
+  const urlData = await safeParseJsonResponse(urlResponse);
+  if (urlResponse.ok && typeof urlData.uploadUrl === 'string' && typeof urlData.storagePath === 'string') {
+    const putResponse = await fetch(urlData.uploadUrl, {
+      method: 'PUT', headers: { 'Content-Type': prepared.mimeType || 'application/octet-stream' }, body: prepared.blob,
+    });
+    if (!putResponse.ok) throw new Error('O Firebase Storage recusou o arquivo. Verifique a configuração CORS do bucket e tente novamente.');
+    const confirmResponse = await fetch(`/api/client/applications/${params.applicationId}/documents/confirm`, {
+      method: 'POST', credentials: 'same-origin', headers,
+      body: JSON.stringify({ category: params.category, fileName: prepared.fileName, storagePath: urlData.storagePath }),
+    });
+    const confirmData = await safeParseJsonResponse(confirmResponse);
+    if (!confirmResponse.ok || !confirmData.application) throw new Error(typeof confirmData.error === 'string' ? confirmData.error : 'Não foi possível registrar o documento enviado.');
+    return { application: confirmData.application as LoanApplication, previewUrl: prepared.isImage ? URL.createObjectURL(prepared.blob) : undefined };
   }
 
-  const previewUrl = prepared.isImage ? URL.createObjectURL(prepared.blob) : undefined;
-  return {
-    application: data.application as LoanApplication,
-    previewUrl,
-  };
+  // Local development fallback; Vercel production must use direct Firebase Storage uploads.
+  if (import.meta.env.DEV) {
+    const rawResponse = await fetch(`/api/client/applications/${params.applicationId}/documents/raw`, {
+      method: 'POST', credentials: 'same-origin',
+      headers: {
+        Authorization: `Bearer ${params.clientToken}`, 'Content-Type': 'application/octet-stream',
+        'X-Doc-Category': encodeURIComponent(params.category), 'X-Doc-File-Name': encodeURIComponent(prepared.fileName),
+        'X-Doc-Mime': encodeURIComponent(prepared.mimeType),
+      }, body: prepared.blob,
+    });
+    const rawData = await safeParseJsonResponse(rawResponse);
+    if (rawResponse.ok && rawData.application) return { application: rawData.application as LoanApplication, previewUrl: prepared.isImage ? URL.createObjectURL(prepared.blob) : undefined };
+    throw new Error(typeof rawData.error === 'string' ? rawData.error : 'Não foi possível enviar o arquivo.');
+  }
+  throw new Error(typeof urlData.error === 'string' ? urlData.error : 'Não foi possível iniciar o envio ao Firebase Storage. Verifique as variáveis de ambiente do servidor.');
 }

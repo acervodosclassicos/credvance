@@ -4,6 +4,12 @@ import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
 
 function resolveSessionSecret(): string {
+  if (process.env.VERCEL === '1' && (!process.env.ADMIN_PASSCODE || process.env.ADMIN_PASSCODE.trim().length < 12)) {
+    throw new Error('Configure ADMIN_PASSCODE com pelo menos 12 caracteres nas variáveis de ambiente da Vercel.');
+  }
+  if (process.env.VERCEL === '1' && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.trim().length < 32)) {
+    throw new Error('Configure SESSION_SECRET com pelo menos 32 caracteres nas variáveis de ambiente da Vercel.');
+  }
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
     return process.env.SESSION_SECRET.trim();
   }

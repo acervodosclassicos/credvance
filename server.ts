@@ -17,10 +17,11 @@ import {
   type AuthenticatedRequest,
 } from './src/server/auth';
 import { resolveAcceptedDocumentMime } from './src/server/documentMagic';
-import { loanRepository } from './src/server/repository';
+import { loanRepository, type PersistedStoreState } from './src/server/repository';
 import { simulateLoan } from './src/shared/finance';
 import { DocumentCategory, ServiceFeeStatus } from './src/shared/types';
 import { maskCpf, validateApplicantProfile, validateBankTransferDetails } from './src/shared/validation';
+import { attributeReferral, completeReferralOnReturn, creditLoanDisbursement, getWalletSummary, listAllWithdrawals, requestWalletWithdrawal, updateWithdrawalStatus, createDocumentUploadUrl, verifyStoredDocument, createDocumentDownloadUrl, listWalletProfiles, acquirePersistentStateLease, loadPersistentStateSnapshot, savePersistentStateSnapshot, releasePersistentStateLease, type PersistentStateLease, type WithdrawalStatus } from './src/server/financeWallet';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -94,9 +95,50 @@ function setClientSessionCookie(req: express.Request, res: express.Response, tok
   });
 }
 
-async function startServer() {
+export async function createExpressApp() {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Vercel instances are ephemeral. Serialize API requests through a Firestore lease and
+  // persist the legacy repository snapshot in Firebase Storage before returning responses.
+  if (process.env.VERCEL === '1') {
+    app.use(async (_req, res, next) => {
+      let lease: PersistentStateLease | null = null;
+      let finalized = false;
+      try {
+        lease = await acquirePersistentStateLease();
+        const snapshot = await loadPersistentStateSnapshot();
+        if (snapshot) loanRepository.restoreSnapshot(snapshot as PersistedStoreState);
+      } catch (error) {
+        if (lease) await releasePersistentStateLease(lease).catch(() => undefined);
+        res.status(503).json({ error: error instanceof Error ? error.message : 'Banco persistente indisponível.' });
+        return;
+      }
+
+      const originalSend = res.send.bind(res);
+      const finalize = async (args: Parameters<typeof res.send>) => {
+        if (finalized) return;
+        finalized = true;
+        try {
+          await savePersistentStateSnapshot(loanRepository.exportSnapshot());
+          if (lease) await releasePersistentStateLease(lease);
+          originalSend(...args);
+        } catch (error) {
+          if (lease) await releasePersistentStateLease(lease).catch(() => undefined);
+          if (!res.headersSent) {
+            res.statusCode = 503;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            originalSend(JSON.stringify({ error: error instanceof Error ? error.message : 'Não foi possível salvar os dados no Firebase.' }));
+          }
+        }
+      };
+      res.send = ((...args: Parameters<typeof res.send>) => { void finalize(args); return res; }) as typeof res.send;
+      res.on('close', () => {
+        if (!finalized && lease) { finalized = true; void releasePersistentStateLease(lease).catch(() => undefined); }
+      });
+      next();
+    });
+  }
 
   // Raw binary document upload route registered BEFORE express.json so files of any size/format upload directly without +33% base64 bloat
   app.post(
@@ -183,8 +225,8 @@ async function startServer() {
     res.json({ invite, settings: loanRepository.getSettings() });
   });
 
-  app.post('/api/public/applications', (req, res) => {
-    const { applicant, simulationInput, inviteCode } = req.body ?? {};
+  app.post('/api/public/applications', async (req, res) => {
+    const { applicant, simulationInput, inviteCode, referralCode } = req.body ?? {};
     const validation = validateApplicantProfile(applicant ?? {});
     if (!validation.valid) {
       res.status(400).json({ error: 'Corrija os campos obrigatórios antes de prosseguir.', errors: validation.errors });
@@ -198,6 +240,10 @@ async function startServer() {
       preferredDueDay: rawSim.preferredDueDay ?? 10,
     };
     const created = loanRepository.createApplication(applicant, sanitizedSimInput, inviteCode);
+    if (typeof referralCode === 'string' && referralCode.trim()) {
+      try { await attributeReferral(created.id, referralCode, applicant.cpf); }
+      catch (error) { console.error('Referral attribution failed:', error); }
+    }
     const clientToken = signSessionToken({
       role: 'CLIENT',
       subject: created.id,
@@ -230,7 +276,7 @@ async function startServer() {
     res.json({ application: found, clientToken, returnToken });
   });
 
-  app.post('/api/client/adhesion-return', (req, res) => {
+  app.post('/api/client/adhesion-return', async (req, res) => {
     const cookies = parseCookies(req.headers.cookie);
     const bodyToken = typeof req.body?.returnToken === 'string' ? req.body.returnToken.trim() : undefined;
     const token = extractBearerToken(req) || bodyToken || cookies.cv_client_token;
@@ -243,6 +289,7 @@ async function startServer() {
     }
     try {
       const updated = loanRepository.completeAdhesionViaReturn(claims.subject);
+      await completeReferralOnReturn(updated.id, updated.applicant.cpf);
       const clientToken = signSessionToken({
         role: 'CLIENT',
         subject: updated.id,
@@ -252,7 +299,8 @@ async function startServer() {
       setClientSessionCookie(req, res, returnToken);
       res.json({ application: updated, clientToken, returnToken });
     } catch (err) {
-      res.status(404).json({ error: err instanceof Error ? err.message : 'Solicitação não encontrada.' });
+      const message = err instanceof Error ? err.message : 'Falha ao concluir o retorno.';
+      res.status(message.includes('Solicitação não encontrada') ? 404 : 503).json({ error: message });
     }
   });
 
@@ -280,6 +328,29 @@ async function startServer() {
     res.json({ application: found, clientToken, returnToken });
   });
 
+  app.get('/api/client/applications/:id/wallet', requireClientOrAdminAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const appRecord = loanRepository.getApplicationById(req.params.id);
+      if (!appRecord) { res.status(404).json({ error: 'Solicitação não encontrada.' }); return; }
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || req.protocol);
+      const origin = process.env.APP_URL || `${forwardedProto}://${req.get('host')}`;
+      const wallet = await getWalletSummary(req.params.id, appRecord.applicant.cpf, origin);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ wallet });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Carteira temporariamente indisponível.' });
+    }
+  });
+
+  app.post('/api/client/applications/:id/wallet/withdrawals', requireClientOrAdminAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const withdrawal = await requestWalletWithdrawal(req.params.id, req.body?.amount, req.body?.pixKey, req.body?.pixKeyType);
+      res.status(201).json({ withdrawal });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Não foi possível solicitar o saque.' });
+    }
+  });
+
   app.get('/api/client/applications/:id', requireClientOrAdminAuth, (req: AuthenticatedRequest, res) => {
     const found = loanRepository.getApplicationById(req.params.id);
     if (!found) {
@@ -287,6 +358,34 @@ async function startServer() {
       return;
     }
     res.json({ application: found });
+  });
+
+  app.post('/api/client/applications/:id/documents/upload-url', requireClientOrAdminAuth, async (req: AuthenticatedRequest, res) => {
+    const { category, fileName, mimeType } = req.body ?? {};
+    if (!ALLOWED_CATEGORIES.has(category)) { res.status(400).json({ error: 'Categoria de documento inválida.' }); return; }
+    try {
+      const upload = await createDocumentUploadUrl(req.params.id, String(fileName || 'documento'), String(mimeType || 'application/octet-stream'));
+      res.status(200).json(upload);
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Armazenamento de documentos indisponível.' });
+    }
+  });
+
+  app.post('/api/client/applications/:id/documents/confirm', requireClientOrAdminAuth, async (req: AuthenticatedRequest, res) => {
+    const { category, fileName, storagePath } = req.body ?? {};
+    if (!ALLOWED_CATEGORIES.has(category) || typeof storagePath !== 'string' || !storagePath.startsWith(`client-documents/${req.params.id}/`)) {
+      res.status(400).json({ error: 'Dados do documento inválidos.' }); return;
+    }
+    try {
+      const stored = await verifyStoredDocument(storagePath);
+      const resolvedMime = resolveAcceptedDocumentMime(stored.head, stored.mimeType, String(fileName || stored.fileName));
+      if (!resolvedMime) { res.status(400).json({ error: 'O arquivo não corresponde a uma imagem ou PDF válido.' }); return; }
+      const documentMeta = loanRepository.saveDocument(req.params.id, category, String(fileName || stored.fileName), resolvedMime, Buffer.alloc(0), storagePath, stored.sizeBytes);
+      const updated = loanRepository.getApplicationById(req.params.id);
+      res.status(201).json({ document: documentMeta, application: updated });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Não foi possível confirmar o documento enviado.' });
+    }
   });
 
   app.post('/api/client/applications/:id/documents', requireClientOrAdminAuth, (req: AuthenticatedRequest, res) => {
@@ -479,6 +578,22 @@ async function startServer() {
   });
 
   // --- ADMIN PROTECTED ROUTES ---
+  app.get('/api/admin/wallet/profiles', requireAdminAuth, async (_req, res) => {
+    try { res.json({ profiles: await listWalletProfiles() }); }
+    catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : 'Não foi possível carregar as carteiras.' }); }
+  });
+
+  app.get('/api/admin/wallet/withdrawals', requireAdminAuth, async (_req, res) => {
+    try { res.json({ withdrawals: await listAllWithdrawals() }); }
+    catch (error) { res.status(503).json({ error: error instanceof Error ? error.message : 'Não foi possível carregar os saques.' }); }
+  });
+
+  app.post('/api/admin/wallet/withdrawals/:id/status', requireAdminAuth, async (req: AuthenticatedRequest, res) => {
+    const status = String(req.body?.status || '') as WithdrawalStatus;
+    try { res.json({ withdrawal: await updateWithdrawalStatus(req.params.id, status, req.session!.displayName) }); }
+    catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : 'Não foi possível atualizar o saque.' }); }
+  });
+
   app.get('/api/admin/dashboard', requireAdminAuth, (req: AuthenticatedRequest, res) => {
     const periodDays = Number(req.query.period) || 30;
     const applications = loanRepository.listApplications();
@@ -515,7 +630,13 @@ async function startServer() {
     res.json({ application: appRecord });
   });
 
-  app.get('/api/admin/applications/:id/documents/:docId', requireAdminAuth, (req, res) => {
+  app.get('/api/admin/applications/:id/documents/:docId', requireAdminAuth, async (req, res) => {
+    const meta = loanRepository.getDocumentMeta(req.params.id, req.params.docId);
+    if (meta?.storagePath) {
+      try { const url = await createDocumentDownloadUrl(meta.storagePath); res.redirect(302, url); }
+      catch { res.status(503).json({ error: 'Não foi possível acessar o arquivo no Firebase Storage.' }); }
+      return;
+    }
     const blob = loanRepository.getDocumentBlob(req.params.id, req.params.docId);
     if (!blob) {
       res.status(404).json({ error: 'Documento não encontrado.' });
@@ -609,9 +730,10 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/applications/:id/disbursement/confirm', requireAdminAuth, (req: AuthenticatedRequest, res) => {
+  app.post('/api/admin/applications/:id/disbursement/confirm', requireAdminAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const updated = loanRepository.confirmDisbursement(req.params.id, req.session!.displayName);
+      await creditLoanDisbursement(updated.id, updated.simulation.netAmount);
       res.json({ application: updated });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Erro ao confirmar transferência.' });
@@ -676,10 +798,15 @@ async function startServer() {
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`CREDVANCE server listening on http://0.0.0.0:${port}`);
-  });
+  return app;
 }
 
-startServer();
+if (process.env.VERCEL !== '1') {
+  createExpressApp().then((app) => {
+    const port = Number(process.env.PORT) || 3000;
+    app.listen(port, '0.0.0.0', () => console.log(`CREDVANCE server listening on http://0.0.0.0:${port}`));
+  }).catch((error) => {
+    console.error('Failed to start CREDVANCE:', error);
+    process.exitCode = 1;
+  });
+}

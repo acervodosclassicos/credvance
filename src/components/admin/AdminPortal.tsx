@@ -14,6 +14,7 @@ import {
   Search,
   Settings,
   Users,
+  Wallet,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -48,7 +49,7 @@ import { BrandLogo } from '../BrandLogo';
 import { AdminChart } from './AdminChart';
 import { AdminClientDossierModal } from './AdminClientDossierModal';
 
-type AdminTab = 'DASHBOARD' | 'LINKS' | 'CLIENTES' | 'LIBERACAO' | 'TAXA' | 'CONFIGURACOES';
+type AdminTab = 'DASHBOARD' | 'LINKS' | 'CLIENTES' | 'LIBERACAO' | 'CARTEIRA' | 'TAXA' | 'CONFIGURACOES';
 
 interface AdminPortalProps {
   onSettingsUpdated: (settings: PlatformSettings) => void;
@@ -75,6 +76,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [applications, setApplications] = useState<LoanApplication[]>([]);
   const [settingsForm, setSettingsForm] = useState<PlatformSettings | null>(null);
   const [inviteLinks, setInviteLinks] = useState<ExclusiveInviteLink[]>([]);
+  const [walletWithdrawals, setWalletWithdrawals] = useState<Array<Record<string, unknown>>>([]);
+  const [walletProfiles, setWalletProfiles] = useState<Array<Record<string, unknown>>>([]);
+  const [walletLoading, setWalletLoading] = useState(false);
 
   // Exclusive link creation state
   const [newInviteLabel, setNewInviteLabel] = useState('');
@@ -140,6 +144,32 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       .then((data) => setAuthStatus(data))
       .catch(() => setAuthStatus({ configuredViaEnv: false, claimed: false }));
   }, []);
+
+  const loadWalletWithdrawals = useCallback(async (token: string) => {
+    setWalletLoading(true);
+    try {
+      const res = await fetch('/api/admin/wallet/withdrawals', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+      const data = await res.json();
+      if (res.ok) { setWalletWithdrawals(Array.isArray(data.withdrawals) ? data.withdrawals : []); const profileRes = await fetch('/api/admin/wallet/profiles', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }); const profileData = await profileRes.json(); if (profileRes.ok) setWalletProfiles(Array.isArray(profileData.profiles) ? profileData.profiles : []); }
+      else setAdminToast(data.error || 'Não foi possível carregar os saques da carteira.');
+    } catch { setAdminToast('Falha de comunicação ao carregar saques.'); }
+    finally { setWalletLoading(false); }
+  }, []);
+
+  const updateWalletWithdrawal = useCallback(async (id: string, status: 'PAID' | 'REJECTED') => {
+    if (!adminToken) return;
+    try {
+      const res = await fetch(`/api/admin/wallet/withdrawals/${encodeURIComponent(id)}/status`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` }, body: JSON.stringify({ status }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Não foi possível atualizar o saque.');
+      setAdminToast(status === 'PAID' ? 'Saque marcado como pago.' : 'Saque rejeitado e valor devolvido à carteira.');
+      await loadWalletWithdrawals(adminToken);
+    } catch (error) { setAdminToast(error instanceof Error ? error.message : 'Erro ao processar saque.'); }
+  }, [adminToken, loadWalletWithdrawals]);
+
+  useEffect(() => {
+    if (activeTab === 'CARTEIRA' && adminToken) void loadWalletWithdrawals(adminToken);
+  }, [activeTab, adminToken, loadWalletWithdrawals]);
 
   const resolveMergedSettings = useCallback(
     (serverSettings: PlatformSettings, fbSettings: PlatformSettings | null): PlatformSettings => {
@@ -734,6 +764,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 ['LINKS', 'Links Exclusivos', Link2],
                 ['CLIENTES', 'Clientes e Análise', Users],
                 ['LIBERACAO', 'Liberação / Saques Pix', Banknote],
+                ['CARTEIRA', 'Carteira e recompensas', Wallet],
                 ['TAXA', 'Taxa de Adesão', CreditCard],
                 ['CONFIGURACOES', 'Configurações', Settings],
               ] as const
@@ -790,6 +821,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               {activeTab === 'LINKS' && 'Links Exclusivos para Clientes'}
               {activeTab === 'CLIENTES' && 'Gerenciamento de Clientes'}
               {activeTab === 'LIBERACAO' && 'LIBERAÇÃO E SAQUES PIX'}
+              {activeTab === 'CARTEIRA' && 'Carteira e saques de clientes'}
               {activeTab === 'TAXA' && 'Taxa de Adesão e Link de Pagamento'}
               {activeTab === 'CONFIGURACOES' && 'Configurações Administrativas'}
             </h1>
@@ -898,6 +930,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         )}
 
         {/* TAB 1: DASHBOARD */}
+        {activeTab === 'CARTEIRA' && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Solicitações de saque Pix</h2><p className="text-sm text-neutral-400">Gerencie pedidos de saque da carteira dos clientes.</p></div><button type="button" onClick={() => adminToken && void loadWalletWithdrawals(adminToken)} className="rounded-lg border border-[#343434] px-3 py-2 text-sm">Atualizar</button></div>
+            {walletLoading ? <p className="text-sm text-neutral-400">Carregando solicitações...</p> : walletWithdrawals.length === 0 ? <div className="rounded-xl border border-[#303030] bg-[#141414] p-6 text-center text-sm text-neutral-400">Nenhuma solicitação de saque registrada.</div> : (
+              <div className="overflow-x-auto rounded-xl border border-[#303030]"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-[#171717] text-xs uppercase text-neutral-400"><tr><th className="p-3">Cliente / Solicitação</th><th className="p-3">Valor</th><th className="p-3">Chave Pix</th><th className="p-3">Status</th><th className="p-3">Ações</th></tr></thead><tbody>{walletWithdrawals.map((w) => { const id = String(w.id || ''); const status = String(w.status || ''); return <tr key={id} className="border-t border-[#292929]"><td className="p-3"><div className="font-semibold">{String(w.ownerApplicationId || '')}</div><div className="text-xs text-neutral-500">{id}</div></td><td className="p-3 font-bold">{formatCurrencyBRL(Number(w.amount || 0))}</td><td className="p-3"><div>{String(w.pixKey || '')}</div><div className="text-xs text-neutral-500">{String(w.pixKeyType || '')}</div></td><td className="p-3">{status === 'PENDING' ? 'Em análise' : status === 'PAID' ? 'Pago' : 'Rejeitado'}</td><td className="p-3"><div className="flex gap-2">{status === 'PENDING' && <><button type="button" onClick={() => void updateWalletWithdrawal(id, 'PAID')} className="rounded-md bg-emerald-700 px-3 py-2 text-xs font-bold">Marcar pago</button><button type="button" onClick={() => void updateWalletWithdrawal(id, 'REJECTED')} className="rounded-md border border-red-500/50 px-3 py-2 text-xs text-red-200">Rejeitar</button></>}</div></td></tr>; })}</tbody></table></div>
+            )}
+            <p className="text-xs text-neutral-500">Marque como pago somente depois de realizar a transferência Pix. Ao rejeitar, o saldo é devolvido automaticamente.</p>
+            <div className="space-y-3 pt-4"><div><h2 className="text-lg font-bold">Carteiras e indicações</h2><p className="text-sm text-neutral-400">Saldo, progresso de indicação e recompensas por solicitação.</p></div><div className="overflow-x-auto rounded-xl border border-[#303030]"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-[#171717] text-xs uppercase text-neutral-400"><tr><th className="p-3">Protocolo / ID</th><th className="p-3">Saldo</th><th className="p-3">Indicações</th><th className="p-3">Recompensas</th><th className="p-3">Prêmio</th></tr></thead><tbody>{walletProfiles.map((p) => <tr key={String(p.applicationId)} className="border-t border-[#292929]"><td className="p-3 font-mono text-xs">{String(p.applicationId)}</td><td className="p-3">{formatCurrencyBRL(Number(p.availableBalance || 0))}</td><td className="p-3">{Number(p.referralCount || 0)} / 20</td><td className="p-3">{formatCurrencyBRL(Number(p.totalReferralRewards || 0))}</td><td className="p-3">{p.rewardIssued ? 'Creditado' : 'Pendente'}</td></tr>)}</tbody></table></div></div>
+
+          </section>
+        )}
+
         {activeTab === 'DASHBOARD' && stats && (
           <div className="space-y-6">
             {/* Quick Share Exclusive Link Banner */}

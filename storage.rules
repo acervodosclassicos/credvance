@@ -1,0 +1,10 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Uploads/downloads are issued through short-lived signed URLs by the server.
+    // No unauthenticated direct client access is allowed.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

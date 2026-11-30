@@ -161,13 +161,7 @@ export const Footer: React.FC<FooterProps> = ({ settings, onNavigate }) => {
           <p>
             © {new Date().getFullYear()} {institutional.brandName} ({institutional.legalName || institutional.brandName} · CNPJ {institutional.cnpj}). Todos os direitos reservados.
           </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('admin')}
-            className="text-neutral-500 hover:text-neutral-300 transition-colors cursor-pointer"
-          >
-            Acesso administrativo restrito
-          </button>
+
         </div>
       </div>
     </footer>

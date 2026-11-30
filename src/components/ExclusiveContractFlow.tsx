@@ -41,7 +41,7 @@ import {
   validateBankTransferDetails,
 } from '../shared/validation';
 import { getInviteLinkFromFirebase } from '../services/firebaseStore';
-import { prepareDocumentForUpload } from '../utils/documentUpload';
+import { uploadApplicationDocument } from '../utils/documentUpload';
 import { downloadContractPdf } from '../utils/pdfContract';
 import { scrollToElementBelowHeader, scrollToTopImmediate } from '../utils/scroll';
 import { AppRoute } from './Header';
@@ -58,6 +58,7 @@ const QUICK_AMOUNTS = [300, 400, 500, 600, 1000, 1500, 2000, 3000, 5000, 10000];
 interface ExclusiveContractFlowProps {
   settings: PlatformSettings;
   inviteCode: string | null;
+  referralCode?: string | null;
   paymentReturn?: boolean;
   initialSimInput?: LoanSimulationInput;
   onNavigate: (route: AppRoute) => void;
@@ -118,6 +119,7 @@ function clearClientReturnRef() {
 export const ExclusiveContractFlow: React.FC<ExclusiveContractFlowProps> = ({
   settings,
   inviteCode,
+  referralCode,
   paymentReturn = false,
   initialSimInput,
   onNavigate,
@@ -463,6 +465,7 @@ export const ExclusiveContractFlow: React.FC<ExclusiveContractFlowProps> = ({
           applicant: candidate,
           simulationInput: simInput,
           inviteCode: inviteInfo?.code ?? undefined,
+          referralCode: referralCode || (() => { try { return localStorage.getItem('cv_referral_code') || undefined; } catch { return undefined; } })(),
         }),
       });
       const data = await res.json();
@@ -494,37 +497,16 @@ export const ExclusiveContractFlow: React.FC<ExclusiveContractFlowProps> = ({
     if (!file || !createdApp || !clientToken) return;
     setDocError(null);
     setUploadingCategory(category);
-
     try {
-      const prepared = await prepareDocumentForUpload(file);
-      const res = await fetch(`/api/client/applications/${createdApp.id}/documents`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${clientToken}`,
-        },
-        body: JSON.stringify({
-          category,
-          fileName: prepared.fileName,
-          mimeType: prepared.mimeType,
-          base64Data: prepared.base64Data,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setDocError(data.error || 'Não foi possível armazenar a imagem.');
-        return;
-      }
-      setCreatedApp(data.application);
-      if (prepared.isImage) {
-        setPhotoPreviews((prev) => ({ ...prev, [category]: prepared.base64Data }));
+      const uploaded = await uploadApplicationDocument({ applicationId: createdApp.id, clientToken, category, file });
+      setCreatedApp(uploaded.application);
+      if (uploaded.previewUrl) {
+        setPhotoPreviews((prev) => ({ ...prev, [category]: uploaded.previewUrl }));
       } else {
         setPhotoPreviews((prev) => ({ ...prev, [category]: undefined }));
       }
     } catch (err) {
-      setDocError(
-        err instanceof Error ? err.message : 'Erro ao enviar a foto para o ambiente seguro.',
-      );
+      setDocError(err instanceof Error ? err.message : 'Erro ao enviar o arquivo. Tente novamente.');
     } finally {
       setUploadingCategory(null);
     }
@@ -1556,7 +1538,7 @@ export const ExclusiveContractFlow: React.FC<ExclusiveContractFlowProps> = ({
                     </span>
                     <input
                       type="file"
-                      accept="image/*,.pdf,application/pdf"
+                      accept="image/*,.pdf,application/pdf,.heic,.heif,.avif,.bmp,.tiff,.tif,.gif,.webp,.dng,.raw,.cr2,.cr3,.nef,.arw,.orf,.rw2,.svg"
                       disabled={isUploading}
                       data-testid={`upload-${category}`}
                       onChange={(e) => {
@@ -1585,7 +1567,7 @@ export const ExclusiveContractFlow: React.FC<ExclusiveContractFlowProps> = ({
               <span>Anexar comprovante</span>
               <input
                 type="file"
-                accept="image/*,.pdf,application/pdf"
+                accept="image/*,.pdf,application/pdf,.heic,.heif,.avif,.bmp,.tiff,.tif,.gif,.webp,.dng,.raw,.cr2,.cr3,.nef,.arw,.orf,.rw2,.svg"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   handleFileUpload('COMPROVANTE_RESIDENCIA', file);

@@ -13,6 +13,8 @@ import { LoanSimulationInput, LoanSimulationResult, PlatformSettings } from '../
 import { loadSimulatorPrefs } from '../utils/preferences';
 import { scrollToElementBelowHeader } from '../utils/scroll';
 import { LoanSimulator } from './LoanSimulator';
+import heroImage from '../assets/images/hero_credvance_fintech_1795883014485.jpg';
+import trustImage from '../assets/images/credvance_trust_architecture_1795883014360.jpg';
 
 interface LandingPageProps {
   settings: PlatformSettings;
@@ -105,7 +107,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="relative h-72 sm:h-80 lg:h-full min-h-[300px] overflow-hidden rounded-2xl border border-[#292929] bg-[#171717]">
               {!heroImgFailed ? (
                 <img
-                  src="/src/assets/images/hero_credvance_fintech_1795883014485.jpg"
+                  src={heroImage}
                   alt="Ambiente arquitetônico institucional CREDVANCE com iluminação dourada"
                   decoding="async"
                   fetchPriority="high"
@@ -148,7 +150,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="relative h-64 lg:h-full min-h-[260px] overflow-hidden rounded-2xl border border-[#292929] bg-[#171717]">
                 {!trustImgFailed ? (
                   <img
-                    src="/src/assets/images/credvance_trust_architecture_1795883014360.jpg"
+                    src={trustImage}
                     alt="Detalhe arquitetônico em pedra escura e metal dourado simbolizando solidez e segurança"
                     loading="lazy"
                     decoding="async"

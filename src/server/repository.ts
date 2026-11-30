@@ -37,20 +37,21 @@ export interface ILoanRepository {
   createApplication(applicant: ApplicantProfile, simInput: LoanSimulationInput, inviteCode?: string | null): LoanApplication;
   saveDocument(applicationId: string, category: DocumentCategory, fileName: string, mimeType: string, buffer: Buffer): ClientDocumentMeta;
   getDocumentBlob(applicationId: string, docId: string): StoredDocumentBlob | undefined;
+  getDocumentMeta(applicationId: string, docId: string): ClientDocumentMeta | undefined;
   markDocumentsSubmitted(applicationId: string): LoanApplication;
   runFastAnalysis(applicationId: string): LoanApplication;
   recordClientProposalAgreement(applicationId: string): LoanApplication;
   getDashboardStats(periodDays?: number): AdminDashboardStats;
 }
 
-interface PersistedStoreState {
+export interface PersistedStoreState {
   settings: PlatformSettings;
   applications: LoanApplication[];
   inviteLinks: ExclusiveInviteLink[];
   sequenceCounter: number;
 }
 
-const DATA_ROOT = path.resolve(process.cwd(), 'data');
+const DATA_ROOT = process.env.VERCEL === '1' ? '/tmp/credvance-data' : path.resolve(process.cwd(), 'data');
 const STORE_FILE = path.resolve(DATA_ROOT, 'credvance-store.json');
 const DOCS_DIR = path.resolve(DATA_ROOT, 'documents');
 
@@ -99,6 +100,21 @@ class DiskLoanRepository implements ILoanRepository {
       this.sequenceCounter = 1001;
       this.persistStateToDisk();
     }
+  }
+
+  exportSnapshot(): PersistedStoreState {
+    return structuredClone({ settings: this.settings, applications: this.applications, inviteLinks: this.inviteLinks, sequenceCounter: this.sequenceCounter });
+  }
+
+  restoreSnapshot(snapshot: PersistedStoreState): void {
+    if (!snapshot || !snapshot.settings || !Array.isArray(snapshot.applications) || !Array.isArray(snapshot.inviteLinks)) {
+      throw new Error('Snapshot persistente do CredVance inválido.');
+    }
+    this.settings = structuredClone(snapshot.settings);
+    this.applications = structuredClone(snapshot.applications);
+    this.inviteLinks = structuredClone(snapshot.inviteLinks);
+    this.sequenceCounter = Number.isFinite(snapshot.sequenceCounter) ? snapshot.sequenceCounter : 1001;
+    this.persistStateToDisk();
   }
 
   private loadStateFromDisk(): PersistedStoreState | null {
@@ -378,6 +394,8 @@ class DiskLoanRepository implements ILoanRepository {
     fileName: string,
     mimeType: string,
     buffer: Buffer,
+    storagePath?: string,
+    originalSizeBytes?: number,
   ): ClientDocumentMeta {
     const app = this.applications.find((a) => a.id === applicationId);
     if (!app) throw new Error('Solicitação não encontrada.');
@@ -389,7 +407,8 @@ class DiskLoanRepository implements ILoanRepository {
       category,
       fileName: safeName,
       mimeType,
-      sizeBytes: buffer.byteLength,
+      sizeBytes: originalSizeBytes ?? buffer.byteLength,
+      ...(storagePath ? { storagePath } : {}),
       uploadedAt: this.nowIso(),
       verifiedByAdmin: false,
     };
@@ -425,6 +444,12 @@ class DiskLoanRepository implements ILoanRepository {
 
     this.persistStateToDisk();
     return structuredClone(meta);
+  }
+
+  getDocumentMeta(applicationId: string, docId: string): ClientDocumentMeta | undefined {
+    const app = this.applications.find((a) => a.id === applicationId);
+    const meta = app?.documents.find((d) => d.id === docId);
+    return meta ? structuredClone(meta) : undefined;
   }
 
   getDocumentBlob(applicationId: string, docId: string): StoredDocumentBlob | undefined {
